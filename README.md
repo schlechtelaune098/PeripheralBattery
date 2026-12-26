@@ -13,6 +13,22 @@ Open **PeripheralBattery.exe**. Click its tray icon to see battery voltage, refr
 The app checks once a minute and warns at 15%. Blue indicates external power.
 A question mark means no current reading. Wake the mouse and click **Refresh now**.
 
+## Start with Windows
+
+To see the tray icon and receive low battery warnings whenever you sign in, add a
+[Windows startup shortcut](https://support.microsoft.com/en-us/windows/experience/startup-boot/configure-startup-applications-in-windows)
+for your account. No administrator rights are needed.
+
+1. Keep `PeripheralBattery.exe` in a permanent folder.
+2. Press **Win + R**, enter `shell:startup` and press **Enter**.
+3. Right-click an empty area in the folder and choose **New → Shortcut**.
+4. Browse to `PeripheralBattery.exe`, leave out any command-line arguments and select **Next → Finish**.
+
+Double-click the shortcut to test it. To stop automatic startup, delete only the shortcut from `shell:startup`.
+
+**Using only Home Assistant?** Skip the shortcut. [HASS.Agent](#optional-hassagent-sensor)
+runs the battery command on demand while its tray app is running.
+
 ## Build locally
 
 [Windows Build](https://github.com/schlechtelaune098/PeripheralBattery/actions/workflows/windows.yml)
@@ -41,7 +57,8 @@ Only status and battery queries are sent. Other brands and keyboards are current
 ## Optional HASS.Agent sensor
 
 In [Custom sensors](https://hass-agent.com/sensors/custom/), choose **Command (program)**,
-**Tray**, **Normal** and unit **%**. Adjust the example path to your copy.
+profile **Normal** and unit **%**. Enable **Tray** and leave **Service (Svc)** unchecked
+to run the command as your signed-in user. Adjust the example path to your copy.
 
 ```text
 "C:\Apps\PeripheralBattery.exe" --percent
