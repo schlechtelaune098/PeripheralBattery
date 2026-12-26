@@ -37,8 +37,8 @@ In [Custom sensors](https://hass-agent.com/sensors/custom/), use **Command (prog
 
 | Sensor | Command | Unit |
 | --- | --- | --- |
-| MausPC | `"C:\Apps\PeripheralBattery.exe" --percent` | % |
-| MausPCStrom | `"C:\Apps\PeripheralBattery.exe" --status` | None |
+| Mouse % | `"C:\Apps\PeripheralBattery.exe" --percent` | % |
+| Mouse charge | `"C:\Apps\PeripheralBattery.exe" --status` | None |
 
 With both brands connected, append `--pulsar` or `--razer` to each command to keep sensors separate.
 For example, `--percent --razer` reads only Razer. Without a filter, the first responding mouse wins
