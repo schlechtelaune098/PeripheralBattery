@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 
 // Synthetic replies only. No mouse or test framework required.
@@ -27,12 +27,12 @@ internal static class BatteryTests
         report[6] = 70;
         report[8] = 0x0F;
         report[9] = 0xA0;
-        var reading = Pulsar.Parse(report, "Funk");
+        var reading = Pulsar.Parse(report, "Wireless");
         Check(reading.Percent == 70 && reading.Millivolts == 4000 &&
-              !reading.Power && reading.Connection == "Funk", "wireless reading");
+              !reading.Power && reading.Connection == "Wireless", "wireless reading");
 
         report[6] = 0;
-        Check(Pulsar.Parse(report, "Funk").Percent == 0, "empty battery");
+        Check(Pulsar.Parse(report, "Wireless").Percent == 0, "empty battery");
         report[6] = 100;
         report[7] = 1;
         reading = Pulsar.Parse(report, "USB");

@@ -3,6 +3,7 @@ name: Windows Build
 on:
   push:
     branches: ['**']
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -30,6 +31,26 @@ jobs:
       - name: Upload PeripheralBattery.exe
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: PeripheralBattery-Windows
           path: PeripheralBattery.exe
-          archive: false
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: PeripheralBattery-Windows
+      - name: Publish the tested Windows executable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" PeripheralBattery.exe \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "PeripheralBattery $GITHUB_REF_NAME" \
+            --notes "Download PeripheralBattery.exe below and run it on Windows. The app is in English and does not require installation. The executable is unsigned. See the README for mouse compatibility and optional HASS.Agent setup."

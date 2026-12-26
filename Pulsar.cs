@@ -38,7 +38,7 @@ internal static class Pulsar
         var handle = stream.SafeFileHandle;
         var response = new byte[17];
         var timer = Stopwatch.StartNew();
-        if (!HidD_SetOutputReport(handle, request, 17)) throw new IOException("HID-Abfrage fehlgeschlagen: " + Marshal.GetLastWin32Error());
+        if (!HidD_SetOutputReport(handle, request, 17)) throw new IOException("HID request failed with error " + Marshal.GetLastWin32Error());
         while (timer.ElapsedMilliseconds < 650)
         {
             var read = stream.ReadAsync(response, 0, 17);
@@ -50,17 +50,17 @@ internal static class Pulsar
             }
             if (read.Result != 17) break;
             if (response[0] != 8 || response[1] != command) continue;
-            if ((response.Sum(v => (int)v) & 255) != 0x55) throw new IOException("Ungültige Prüfsumme");
+            if ((response.Sum(v => (int)v) & 255) != 0x55) throw new IOException("Invalid checksum");
             return response;
         }
-        throw new IOException("Keine Antwort");
+        throw new IOException("No response from the mouse");
     }
 
     internal static Reading Parse(byte[] b, string connection)
     {
-        if (b == null || b.Length != 17 || b[0] != 8 || b[1] != 4) throw new IOException("Ungültige Akkuantwort");
+        if (b == null || b.Length != 17 || b[0] != 8 || b[1] != 4) throw new IOException("Invalid battery report");
         int mv = b[8] * 256 + b[9];
-        if (b[6] > 100 || b[7] > 1 || mv < 2000 || mv > 5000) throw new IOException("Messwert ungültig");
+        if (b[6] > 100 || b[7] > 1 || mv < 2000 || mv > 5000) throw new IOException("Invalid battery reading");
         return new Reading { Percent = b[6], Power = b[7] == 1, Millivolts = mv, Connection = connection };
     }
 
@@ -68,10 +68,10 @@ internal static class Pulsar
     {
         Guid g; HidD_GetHidGuid(out g);
         int n;
-        if (CM_Get_Device_Interface_List_SizeW(out n, ref g, null, 0) != 0) throw new IOException("HID-Liste fehlt");
+        if (CM_Get_Device_Interface_List_SizeW(out n, ref g, null, 0) != 0) throw new IOException("Could not list HID devices");
         var paths = new char[n];
-        if (CM_Get_Device_Interface_ListW(ref g, null, paths, n, 0) != 0) throw new IOException("USB-Wechsel");
-        string error = "Keine unterstützte Maus gefunden";
+        if (CM_Get_Device_Interface_ListW(ref g, null, paths, n, 0) != 0) throw new IOException("USB devices changed. Please refresh.");
+        string error = "No supported mouse found";
         var devices = new string(paths).ToLowerInvariant().Split('\0');
         // Wired first. Only try known Pulsar IDs with the 17-byte battery protocol.
         foreach (var pid in new[] { "7507", "3414", "3527", "5504", "5406" })
@@ -87,11 +87,11 @@ internal static class Pulsar
                 {
                     using (var h = CreateFileW(path, 0xc0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero))
                     {
-                        if (h.IsInvalid) throw new IOException("Kein HID-Zugriff");
+                        if (h.IsInvalid) throw new IOException("Cannot access the mouse");
                         using (var stream = new FileStream(h, FileAccess.ReadWrite, 17, true))
                         {
-                            if (wireless && Ask(stream, 3)[6] != 1) throw new IOException("Maus nicht erreichbar");
-                            return Parse(Ask(stream, 4), wireless ? "Funk" : "USB");
+                            if (wireless && Ask(stream, 3)[6] != 1) throw new IOException("Mouse is offline or asleep");
+                            return Parse(Ask(stream, 4), wireless ? "Wireless" : "USB");
                         }
                     }
                 }

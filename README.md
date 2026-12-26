@@ -5,15 +5,19 @@ Works locally. No installer, background service or network connection required.
 
 ## Download and run
 
-Sign in to GitHub and open [Windows Build](https://github.com/schlechtelaune098/PeripheralBattery/actions/workflows/windows.yml).
-Select a successful run on `main` and download **PeripheralBattery.exe** under **Artifacts**.
-The executable is unsigned.
+[Download PeripheralBattery.exe for Windows](https://github.com/schlechtelaune098/PeripheralBattery/releases/latest/download/PeripheralBattery.exe)
+from the [latest release](https://github.com/schlechtelaune098/PeripheralBattery/releases/latest).
+The app is in English and the executable is unsigned.
 
 Open **PeripheralBattery.exe**. Click its tray icon to see battery voltage, refresh or quit.
 The app checks once a minute and warns at 15%. Blue indicates external power.
-A question mark means no current reading. Wake the mouse and click **Jetzt aktualisieren**.
+A question mark means no current reading. Wake the mouse and click **Refresh now**.
 
 ## Build locally
+
+[Windows Build](https://github.com/schlechtelaune098/PeripheralBattery/actions/workflows/windows.yml)
+compiles the app and runs the battery tests on each push. For a test build, sign in
+to GitHub and download **PeripheralBattery-Windows** under **Artifacts** on a successful run.
 
 Run this in PowerShell from the project folder on Windows with .NET Framework 4.8.
 

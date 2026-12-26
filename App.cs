@@ -7,6 +7,11 @@ using System.Windows.Forms;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using System.Reflection;
+
+[assembly: AssemblyTitle("PeripheralBattery")]
+[assembly: AssemblyDescription("Battery monitor for wireless mice")]
+[assembly: AssemblyVersion("0.1.0.0")]
 
 internal sealed class Reading
 {
@@ -15,8 +20,8 @@ internal sealed class Reading
     internal string Connection;
     public override string ToString()
     {
-        return Percent + " % | " + Millivolts + " mV | " +
-            (Power ? "Strom angeschlossen" : "Akkubetrieb") + " | " + Connection;
+        return Percent + "% | " + Millivolts + " mV | " +
+            (Power ? "External power" : "On battery") + " | " + Connection;
     }
 }
 
@@ -39,7 +44,7 @@ internal static class MonitorData
         {
             try
             {
-                if (!gate.WaitOne(2300)) throw new IOException("Abfrage läuft bereits");
+                if (!gate.WaitOne(2300)) throw new IOException("Another battery check is in progress");
             }
             catch (AbandonedMutexException) { }
             try
@@ -50,7 +55,7 @@ internal static class MonitorData
                     long age = DateTime.UtcNow.Ticks - m.ReadInt64(0);
                     if (!force && age >= 0 && age < TimeSpan.FromSeconds(60).Ticks)
                     {
-                        return new Reading { Percent = m.ReadInt32(8), Millivolts = m.ReadInt32(12), Power = m.ReadBoolean(16), Connection = m.ReadBoolean(17) ? "USB" : "Funk" };
+                        return new Reading { Percent = m.ReadInt32(8), Millivolts = m.ReadInt32(12), Power = m.ReadBoolean(16), Connection = m.ReadBoolean(17) ? "USB" : "Wireless" };
                     }
                     m.Write(0, 0L);
                     var r = ReadMouse();
@@ -77,20 +82,20 @@ internal sealed class Tray : ApplicationContext
     string last;
     internal Tray()
     {
-        menu.Items.Add("PeripheralBattery  ·  Maus").Enabled = false;
-        state = menu.Items.Add("Akku wird abgefragt …");
-        detail = menu.Items.Add("Suche nach einer Maus …");
+        menu.Items.Add("PeripheralBattery  ·  Mouse").Enabled = false;
+        state = menu.Items.Add("Checking battery…");
+        detail = menu.Items.Add("Looking for a mouse…");
         state.Enabled = detail.Enabled = false;
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Jetzt aktualisieren", null, delegate { Refresh(true); });
-        menu.Items.Add("Beenden", null, delegate { ExitThread(); });
+        menu.Items.Add("Refresh now", null, delegate { Refresh(true); });
+        menu.Items.Add("Exit", null, delegate { ExitThread(); });
         icon.ContextMenuStrip = menu;
         icon.MouseClick += delegate (object sender, MouseEventArgs e)
         {
             if (e.Button == MouseButtons.Left) menu.Show(Cursor.Position);
         };
         SetIcon("?", Color.SlateGray);
-        icon.Text = "PeripheralBattery | Akku wird abgefragt";
+        icon.Text = "PeripheralBattery | Checking battery";
         icon.Visible = true;
         tick.Interval = 100;
         tick.Tick += delegate { tick.Interval = 60000; Refresh(false); };
@@ -130,8 +135,8 @@ internal sealed class Tray : ApplicationContext
         {
             var r = await Task.Run(() => MonitorData.Get(force));
             if (closed) return;
-            last = r.Percent + " % um " + DateTime.Now.ToString("HH:mm");
-            state.Text = r.Percent + " %  ·  " + (r.Power ? "Strom angeschlossen" : "Akkubetrieb");
+            last = r.Percent + "% at " + DateTime.Now.ToString("HH:mm");
+            state.Text = r.Percent + "%  ·  " + (r.Power ? "External power" : "On battery");
             detail.Text = r.Connection + "  ·  " + r.Millivolts + " mV  ·  " + DateTime.Now.ToString("HH:mm");
             icon.Text = "PeripheralBattery | " + state.Text;
             SetIcon(r.Percent.ToString(), r.Power ? Color.FromArgb(0, 92, 160) :
@@ -140,7 +145,7 @@ internal sealed class Tray : ApplicationContext
             if (!low && !r.Power && r.Percent <= 15)
             {
                 low = true;
-                icon.ShowBalloonTip(7000, "PeripheralBattery", "Noch " + r.Percent + " % Akku. Bitte Maus laden.", ToolTipIcon.Warning);
+                icon.ShowBalloonTip(7000, "PeripheralBattery", r.Percent + "% remaining. Please charge your mouse.", ToolTipIcon.Warning);
             }
         }
         catch (Exception ex)
@@ -148,9 +153,9 @@ internal sealed class Tray : ApplicationContext
             if (closed) return;
             string msg = ex.GetBaseException().Message;
             state.Text = msg.Length > 54 ? msg.Substring(0, 51) + "…" : msg;
-            detail.Text = last == null ? "Maus bewegen und aktualisieren" : "Zuletzt " + last;
+            detail.Text = last == null ? "Move the mouse and click Refresh now" : "Last reading " + last;
             SetIcon("?", Color.SlateGray);
-            icon.Text = "PeripheralBattery | Kein Messwert" + (last == null ? "" : " | Zuletzt " + last);
+            icon.Text = "PeripheralBattery | Unavailable" + (last == null ? "" : " | Last reading " + last);
         }
         finally { running = false; }
     }
@@ -167,6 +172,7 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        Thread.CurrentThread.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
         if (args.Length != 0)
         {
             if (args.Length != 1 || Array.IndexOf(new[] { "--percent", "--power", "--status", "--info" }, args[0]) < 0) return 2;
