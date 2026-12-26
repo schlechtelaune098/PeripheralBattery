@@ -65,5 +65,21 @@ to run the command as your signed-in user. Adjust the example path to your copy.
 ```
 
 Use **Test** to check for a single number. A failed query returns exit code 1 without a number.
-Use `--status` without a unit for `battery`, `external_power` or `unavailable`.
-While the tray is running, both commands reuse readings for up to 60 seconds.
+
+### Mouse power source
+
+Keep the existing `MausPC` sensor (`--percent`) unchanged. Add `MausPCStrom` as a separate
+**Command (program)** text sensor. Leave the unit blank, enable **Tray** only and select
+**Normal** ([60 seconds by default](https://hass-agent.com/sensors/profiles/), shared by all sensors on this profile).
+
+```text
+"C:\Apps\PeripheralBattery.exe" --status
+```
+
+| State | Meaning |
+| --- | --- |
+| `battery` | Running on battery |
+| `external_power` | Power cable connected, even if the battery is full |
+| `unavailable` | Mouse unreachable or no valid reading |
+
+While the PeripheralBattery tray app is running, both commands reuse readings for up to 60 seconds.
