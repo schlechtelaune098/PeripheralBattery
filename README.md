@@ -8,16 +8,22 @@ The app warns at 15%. No installer, admin rights or network connection required.
 
 ## Mouse support
 
-The app checks USB IDs and HID interfaces, then asks each mouse for its battery level.
-It shows one mouse per brand, preferring a USB cable over a receiver.
+Known models take priority. Other Pulsar and Razer USB mice are tried automatically
+when their HID interface matches. Only valid battery replies are shown, one mouse per brand.
 
 | Tested over wireless USB | Battery reading |
 | --- | --- |
 | Pulsar Feinmann F01 Noctua via LINK 2 (`3710:5504`) | Observed in **5% steps** (95% → 90%). The app displays the reported value unchanged. |
 | Razer DeathAdder V3 Pro (`1532:00C3`) | Raw level from 0 to 255 converted to the nearest percent. |
 
-Experimental: USB cables, other listed receivers, Pulsar X2/X3 CrazyLight, Razer Viper V3 Pro and Basilisk V3 Pro.
+Other models (including X2/X3 CrazyLight, Viper V3 Pro and Basilisk V3 Pro) and USB cables are experimental.
 Bluetooth is unsupported. [Pulsar reference](https://github.com/packerlschupfer/pulsar-mouse-linux) · [Razer reference](https://github.com/xzeldon/razer-battery-report)
+
+## Diagnostics
+
+Run `.\PeripheralBattery.exe --diagnostics | Out-String` in PowerShell from the app folder.
+This lists Pulsar and Razer USB IDs and HID details without serial numbers, paths or battery requests.
+`auto candidate` means the interface matches. Use `.\PeripheralBattery.exe --info | Out-String` to check for readings.
 
 ## Start with Windows
 

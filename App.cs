@@ -13,7 +13,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("PeripheralBattery")]
 [assembly: AssemblyDescription("Battery monitor for wireless mice")]
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
 
 internal sealed class Reading
 {
@@ -52,15 +52,13 @@ internal static class MonitorData
                 using (var shared = Open())
                 using (var m = shared.CreateViewAccessor())
                 {
-                    var paths = Hid.Paths();
                     var results = new List<Reading>(2);
                     string error = "No supported mouse found";
-                    foreach (var mouse in Mouse.Supported)
+                    foreach (var device in Hid.Candidates(Hid.Scan(razer)))
                     {
                         if (firstOnly && results.Count != 0) break;
-                        if (razer.HasValue && mouse.IsRazer != razer.Value) continue;
+                        var mouse = device.Model;
                         if (results.Any(r => r.Mouse.IsRazer == mouse.IsRazer)) continue;
-                        if (!paths.Any(p => p.StartsWith(mouse.Prefix, StringComparison.Ordinal))) continue;
 
                         int slot = mouse.IsRazer ? 32 : 0;
                         long age = DateTime.UtcNow.Ticks - m.ReadInt64(slot);
@@ -68,15 +66,15 @@ internal static class MonitorData
                         {
                             results.Add(new Reading { Mouse = mouse, Percent = m.ReadInt32(slot + 12),
                                 Millivolts = m.ReadInt32(slot + 16), Power = m.ReadBoolean(slot + 20),
-                                Connection = mouse.Wireless ? "Wireless" : "USB" });
+                                Connection = mouse.Connection });
                             continue;
                         }
                         m.Write(slot, 0L);
                         Reading reading;
-                        try { reading = mouse.Read(paths); }
+                        try { reading = device.Read(); }
                         catch (Exception ex) { error = ex.GetBaseException().Message; continue; }
-                        if (reading == null) continue;
                         reading.Mouse = mouse;
+                        reading.Connection = mouse.Connection;
                         results.Add(reading);
                         m.Write(slot + 8, mouse.Pid);
                         m.Write(slot + 12, reading.Percent);
@@ -101,7 +99,7 @@ internal sealed class Tray : ApplicationContext
     readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
     readonly ToolStripItem title, state, detail, other;
     bool running, closed, preferRazer;
-    readonly HashSet<Mouse> warned = new HashSet<Mouse>();
+    readonly HashSet<string> warned = new HashSet<string>();
     Reading[] readings = new Reading[0];
     Icon current;
     string last;
@@ -183,8 +181,8 @@ internal sealed class Tray : ApplicationContext
             Display();
             foreach (var r in readings)
             {
-                if (r.Power || r.Percent > 20) warned.Remove(r.Mouse);
-                if (!r.Power && r.Percent <= 15 && warned.Add(r.Mouse))
+                if (r.Power || r.Percent > 20) warned.Remove(r.Mouse.Id);
+                if (!r.Power && r.Percent <= 15 && warned.Add(r.Mouse.Id))
                     icon.ShowBalloonTip(7000, r.Mouse.Name, r.Percent + "% remaining. Please charge your mouse.", ToolTipIcon.Warning);
             }
         }
@@ -217,7 +215,7 @@ internal static class Program
         Thread.CurrentThread.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
         if (args.Length != 0)
         {
-            if (args.Length > 2 || Array.IndexOf(new[] { "--percent", "--power", "--status", "--info" }, args[0]) < 0) return 2;
+            if (args.Length > 2 || Array.IndexOf(new[] { "--percent", "--power", "--status", "--info", "--diagnostics" }, args[0]) < 0) return 2;
             bool? razer = null;
             if (args.Length == 2)
             {
@@ -226,6 +224,15 @@ internal static class Program
             }
             try
             {
+                if (args[0] == "--diagnostics")
+                {
+                    var report = Hid.Diagnostics(Hid.Scan(razer));
+                    if (Console.OpenStandardOutput() == Stream.Null)
+                        MessageBox.Show(report, "PeripheralBattery diagnostics");
+                    else
+                        Console.WriteLine(report);
+                    return 0;
+                }
                 var readings = MonitorData.Get(false, razer, args[0] != "--info");
                 var r = readings[0];
                 switch (args[0])
@@ -240,7 +247,8 @@ internal static class Program
             catch (Exception ex)
             {
                 if (args[0] == "--status") { Console.WriteLine("unavailable"); return 0; }
-                Console.Error.WriteLine(ex.GetBaseException().Message); return 1;
+                Console.Error.WriteLine(args[0] == "--diagnostics" ? "HID scan failed." : ex.GetBaseException().Message);
+                return 1;
             }
         }
         bool first;
