@@ -3,17 +3,23 @@
 A small Windows tray app that shows the battery percentage of a wireless mouse.
 Works locally. No installer, background service or network connection required.
 
-## Run
+## Download and run
 
-Build from the project folder in PowerShell on Windows with .NET Framework 4.8.
-
-```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ /out:PeripheralBattery.exe App.cs Pulsar.cs
-```
+Sign in to GitHub and open [Windows Build](https://github.com/schlechtelaune098/PeripheralBattery/actions/workflows/windows.yml).
+Select a successful run on `main` and download **PeripheralBattery.exe** under **Artifacts**.
+The executable is unsigned.
 
 Open **PeripheralBattery.exe**. Click its tray icon to see battery voltage, refresh or quit.
 The app checks once a minute and warns at 15%. Blue indicates external power.
 A question mark means no current reading. Wake the mouse and click **Jetzt aktualisieren**.
+
+## Build locally
+
+Run this in PowerShell from the project folder on Windows with .NET Framework 4.8.
+
+```powershell
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ /out:PeripheralBattery.exe App.cs Pulsar.cs
+```
 
 ## Mouse support
 
