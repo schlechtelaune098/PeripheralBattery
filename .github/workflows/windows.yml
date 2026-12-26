@@ -20,11 +20,11 @@ jobs:
 
       - name: Build PeripheralBattery.exe
         run: |
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /warnaserror /target:winexe /optimize+ /out:PeripheralBattery.exe App.cs Pulsar.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /warnaserror /target:winexe /optimize+ /out:PeripheralBattery.exe App.cs Hid.cs Pulsar.cs Razer.cs
 
       - name: Test mouse battery reports
         run: |
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /warnaserror /main:BatteryTests /out:BatteryTests.exe App.cs Pulsar.cs tests\BatteryTests.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /warnaserror /main:BatteryTests /out:BatteryTests.exe App.cs Hid.cs Pulsar.cs Razer.cs tests\BatteryTests.cs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\BatteryTests.exe
 

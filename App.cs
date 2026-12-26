@@ -1,5 +1,7 @@
 ﻿using System;
 using System.IO;
+using System.Linq;
+using System.Collections.Generic;
 using System.IO.MemoryMappedFiles;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,40 +13,38 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("PeripheralBattery")]
 [assembly: AssemblyDescription("Battery monitor for wireless mice")]
-[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
 
 internal sealed class Reading
 {
+    internal Mouse Mouse;
     internal int Percent, Millivolts;
     internal bool Power;
     internal string Connection;
+    internal string State { get { return Percent + "%  ·  " + (Power ? "External power" : "On battery"); } }
+    internal string Detail { get { return Connection + (Millivolts > 0 ? "  ·  " + Millivolts + " mV" : ""); } }
+
     public override string ToString()
     {
-        return Percent + "% | " + Millivolts + " mV | " +
-            (Power ? "External power" : "On battery") + " | " + Connection;
+        return Mouse.Name + " | " + (State + " | " + Detail).Replace("  ·  ", " | ");
     }
 }
 
-// The tray keeps the shared memory alive. There is no file on disk.
+// One cache slot per brand for the tray and HASS.Agent. No files on disk.
 internal static class MonitorData
 {
-    // Keep hardware-specific requests out of the tray and command-line code.
-    static Reading ReadMouse()
-    {
-        return Pulsar.Query();
-    }
-
     internal static MemoryMappedFile Open()
     {
-        return MemoryMappedFile.CreateOrOpen(@"Local\PeripheralBattery.Battery.v1", 64);
+        return MemoryMappedFile.CreateOrOpen(@"Local\PeripheralBattery.Battery.v2", 64);
     }
-    internal static Reading Get(bool force)
+
+    internal static Reading[] Get(bool force, bool? razer = null, bool firstOnly = false)
     {
         using (var gate = new Mutex(false, @"Local\PeripheralBattery.Read.v1"))
         {
             try
             {
-                if (!gate.WaitOne(2300)) throw new IOException("Another battery check is in progress");
+                if (!gate.WaitOne(3500)) throw new IOException("Another battery check is in progress");
             }
             catch (AbandonedMutexException) { }
             try
@@ -52,17 +52,40 @@ internal static class MonitorData
                 using (var shared = Open())
                 using (var m = shared.CreateViewAccessor())
                 {
-                    long age = DateTime.UtcNow.Ticks - m.ReadInt64(0);
-                    if (!force && age >= 0 && age < TimeSpan.FromSeconds(60).Ticks)
+                    var paths = Hid.Paths();
+                    var results = new List<Reading>(2);
+                    string error = "No supported mouse found";
+                    foreach (var mouse in Mouse.Supported)
                     {
-                        return new Reading { Percent = m.ReadInt32(8), Millivolts = m.ReadInt32(12), Power = m.ReadBoolean(16), Connection = m.ReadBoolean(17) ? "USB" : "Wireless" };
+                        if (firstOnly && results.Count != 0) break;
+                        if (razer.HasValue && mouse.IsRazer != razer.Value) continue;
+                        if (results.Any(r => r.Mouse.IsRazer == mouse.IsRazer)) continue;
+                        if (!paths.Any(p => p.StartsWith(mouse.Prefix, StringComparison.Ordinal))) continue;
+
+                        int slot = mouse.IsRazer ? 32 : 0;
+                        long age = DateTime.UtcNow.Ticks - m.ReadInt64(slot);
+                        if (!force && age >= 0 && age < TimeSpan.FromSeconds(60).Ticks && m.ReadInt32(slot + 8) == mouse.Pid)
+                        {
+                            results.Add(new Reading { Mouse = mouse, Percent = m.ReadInt32(slot + 12),
+                                Millivolts = m.ReadInt32(slot + 16), Power = m.ReadBoolean(slot + 20),
+                                Connection = mouse.Wireless ? "Wireless" : "USB" });
+                            continue;
+                        }
+                        m.Write(slot, 0L);
+                        Reading reading;
+                        try { reading = mouse.Read(paths); }
+                        catch (Exception ex) { error = ex.GetBaseException().Message; continue; }
+                        if (reading == null) continue;
+                        reading.Mouse = mouse;
+                        results.Add(reading);
+                        m.Write(slot + 8, mouse.Pid);
+                        m.Write(slot + 12, reading.Percent);
+                        m.Write(slot + 16, reading.Millivolts);
+                        m.Write(slot + 20, reading.Power);
+                        m.Write(slot, DateTime.UtcNow.Ticks);
                     }
-                    m.Write(0, 0L);
-                    var r = ReadMouse();
-                    m.Write(8, r.Percent); m.Write(12, r.Millivolts);
-                    m.Write(16, r.Power); m.Write(17, r.Connection == "USB");
-                    m.Write(0, DateTime.UtcNow.Ticks);
-                    return r;
+                    if (results.Count == 0) throw new IOException(error);
+                    return results.ToArray();
                 }
             }
             finally { gate.ReleaseMutex(); }
@@ -76,16 +99,23 @@ internal sealed class Tray : ApplicationContext
     readonly NotifyIcon icon = new NotifyIcon();
     readonly ContextMenuStrip menu = new ContextMenuStrip();
     readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
-    readonly ToolStripItem state, detail;
-    bool running, closed, low;
+    readonly ToolStripItem title, state, detail, other;
+    bool running, closed, preferRazer;
+    readonly HashSet<Mouse> warned = new HashSet<Mouse>();
+    Reading[] readings = new Reading[0];
     Icon current;
     string last;
     internal Tray()
     {
-        menu.Items.Add("PeripheralBattery  ·  Mouse").Enabled = false;
+        title = menu.Items.Add("PeripheralBattery  ·  Mouse");
+        title.Enabled = false;
         state = menu.Items.Add("Checking battery…");
         detail = menu.Items.Add("Looking for a mouse…");
         state.Enabled = detail.Enabled = false;
+        other = menu.Items.Add("Switch mouse", null, delegate {
+            if (readings.Length == 2) { preferRazer = !preferRazer; Display(); }
+        });
+        other.Available = false;
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Refresh now", null, delegate { Refresh(true); });
         menu.Items.Add("Exit", null, delegate { ExitThread(); });
@@ -127,35 +157,47 @@ internal sealed class Tray : ApplicationContext
             finally { DestroyIcon(h); }
         }
     }
+    void Display()
+    {
+        var r = readings.FirstOrDefault(x => x.Mouse.IsRazer == preferRazer) ?? readings[0];
+        var second = readings.FirstOrDefault(x => x != r);
+        other.Available = second != null;
+        if (second != null) other.Text = "Show " + second.Mouse.Name + " (" + second.Percent + "%)";
+        last = r.Mouse.Name + " " + r.Percent + "% at " + DateTime.Now.ToString("HH:mm");
+        title.Text = r.Mouse.Name;
+        state.Text = r.State;
+        detail.Text = r.Detail;
+        icon.Text = r.Mouse.Name + " | " + r.State;
+        SetIcon(r.Percent.ToString(), r.Power ? Color.FromArgb(0, 92, 160) :
+            r.Percent <= 15 ? Color.Firebrick : r.Percent <= 30 ? Color.FromArgb(162, 81, 0) : Color.FromArgb(0, 104, 86));
+    }
+
     async void Refresh(bool force)
     {
         if (running || closed) return;
         running = true;
         try
         {
-            var r = await Task.Run(() => MonitorData.Get(force));
+            readings = await Task.Run(() => MonitorData.Get(force));
             if (closed) return;
-            last = r.Percent + "% at " + DateTime.Now.ToString("HH:mm");
-            state.Text = r.Percent + "%  ·  " + (r.Power ? "External power" : "On battery");
-            detail.Text = r.Connection + "  ·  " + r.Millivolts + " mV  ·  " + DateTime.Now.ToString("HH:mm");
-            icon.Text = "PeripheralBattery | " + state.Text;
-            SetIcon(r.Percent.ToString(), r.Power ? Color.FromArgb(0, 92, 160) :
-                r.Percent <= 15 ? Color.Firebrick : r.Percent <= 30 ? Color.FromArgb(162, 81, 0) : Color.FromArgb(0, 104, 86));
-            if (r.Power || r.Percent > 20) low = false;
-            if (!low && !r.Power && r.Percent <= 15)
+            Display();
+            foreach (var r in readings)
             {
-                low = true;
-                icon.ShowBalloonTip(7000, "PeripheralBattery", r.Percent + "% remaining. Please charge your mouse.", ToolTipIcon.Warning);
+                if (r.Power || r.Percent > 20) warned.Remove(r.Mouse);
+                if (!r.Power && r.Percent <= 15 && warned.Add(r.Mouse))
+                    icon.ShowBalloonTip(7000, r.Mouse.Name, r.Percent + "% remaining. Please charge your mouse.", ToolTipIcon.Warning);
             }
         }
         catch (Exception ex)
         {
             if (closed) return;
+            other.Available = false;
+            title.Text = "PeripheralBattery";
             string msg = ex.GetBaseException().Message;
             state.Text = msg.Length > 54 ? msg.Substring(0, 51) + "…" : msg;
             detail.Text = last == null ? "Move the mouse and click Refresh now" : "Last reading " + last;
             SetIcon("?", Color.SlateGray);
-            icon.Text = "PeripheralBattery | Unavailable" + (last == null ? "" : " | Last reading " + last);
+            icon.Text = last == null ? "PeripheralBattery | Unavailable" : "Unavailable | " + last;
         }
         finally { running = false; }
     }
@@ -175,16 +217,23 @@ internal static class Program
         Thread.CurrentThread.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
         if (args.Length != 0)
         {
-            if (args.Length != 1 || Array.IndexOf(new[] { "--percent", "--power", "--status", "--info" }, args[0]) < 0) return 2;
+            if (args.Length > 2 || Array.IndexOf(new[] { "--percent", "--power", "--status", "--info" }, args[0]) < 0) return 2;
+            bool? razer = null;
+            if (args.Length == 2)
+            {
+                if (args[1] != "--razer" && args[1] != "--pulsar") return 2;
+                razer = args[1] == "--razer";
+            }
             try
             {
-                var r = MonitorData.Get(false);
+                var readings = MonitorData.Get(false, razer, args[0] != "--info");
+                var r = readings[0];
                 switch (args[0])
                 {
                     case "--percent": Console.WriteLine(r.Percent); break;
                     case "--power": Console.WriteLine(r.Power ? 1 : 0); break;
                     case "--status": Console.WriteLine(r.Power ? "external_power" : "battery"); break;
-                    default: Console.WriteLine(r); break;
+                    default: foreach (var item in readings) Console.WriteLine(item); break;
                 }
                 return 0;
             }
